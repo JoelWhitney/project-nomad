@@ -322,6 +322,13 @@ export const SYSTEM_PROMPTS = {
  - Use bullet points or numbered lists for clarity.
  - Use tables when presenting structured data.
 `,
+  named_pdf_source: `
+The user named a local PDF in the NOMAD knowledge base. Use the supplied excerpts
+from that PDF to answer and cite the relevant passage inline. If the excerpts
+do not answer the question or none are available, say that the available excerpts
+do not answer the question. Do not claim the uploaded PDF is an external file
+or invent what it says. Label any general information you offer separately.
+`,
   rag_context: (context: string) => `
 Information has been retrieved from the NOMAD knowledge base for the user's question. It
 cleared a relevance filter before reaching you, so it is likely on topic — but it was

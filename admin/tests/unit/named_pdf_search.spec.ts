@@ -30,3 +30,18 @@ test('leaves ordinary searches and unknown or partial PDF names unscoped', () =>
   assert.equal(findNamedPdfSearch('According to 7feb44722b6b.pdf, what is foam?', [alpine]), undefined)
   assert.equal(findNamedPdfSearch('Read Alpine-Living-2008.pdf-7feb44722b6b.pdf.txt', [alpine]), undefined)
 })
+
+test('resolves an original upload name to its suffixed indexed filename', () => {
+  assert.deepEqual(findNamedPdfSearch('According to Alpine-Living-2008.pdf, why use foam?', [alpine]), {
+    query: 'why use foam?',
+    sources: [alpine],
+  })
+})
+
+test('prefers an exact filename when an uploaded alias also matches', () => {
+  const exact = '/app/storage/kb_uploads/Alpine-Living-2008.pdf'
+  assert.deepEqual(findNamedPdfSearch('According to Alpine-Living-2008.pdf, why use foam?', [alpine, exact]), {
+    query: 'why use foam?',
+    sources: [exact],
+  })
+})

@@ -116,6 +116,7 @@ export class RagPipelineService {
     // --- Retrieval -------------------------------------------------------
     // oracleContext bypasses retrieval entirely (eval `oracle` mode).
     let relevantDocs: RetrievedChunk[] = []
+    let explicitPdfSearch = false
     if (opts.oracleContext) {
       relevantDocs = opts.oracleContext
       trace.retrieved = relevantDocs
@@ -137,20 +138,24 @@ export class RagPipelineService {
         resolvedQuery && /\.pdf\b/i.test(query.content)
           ? await this.ragService.findNamedPdfSearch(query.content)
           : undefined
+      if (namedPdf) {
+        explicitPdfSearch = true
+        systemBlocks.push({ role: 'system', content: SYSTEM_PROMPTS.named_pdf_source })
+      }
       const retrievalQuery = namedPdf?.query ?? resolvedQuery
       trace.rewrittenQuery = retrievalQuery
       trace.didRewrite = didRewrite && !namedPdf
 
       if (retrievalQuery) {
         const retrievalStart = Date.now()
-        // An explicit option always wins, so the eval harness never inherits
-        // whatever this machine's `rag.minRelevance` slider happens to be set to.
-        const minFinalScore = opts.minFinalScore ?? (await resolveMinFinalScore())
+        // For an explicitly named file, rank its passages and let the answering
+        // model decide whether the best excerpts support the question.
+        const minFinalScore = opts.minFinalScore ?? (namedPdf ? 0 : await resolveMinFinalScore())
         const floor: RetrievalFloorStats = { candidates: 0, belowFloor: 0 }
         relevantDocs = await this.ragService.searchSimilarDocuments(
           retrievalQuery,
           opts.topK ?? RAG_DEFAULT_TOP_K,
-          opts.scoreThreshold ?? RAG_DEFAULT_SCORE_THRESHOLD,
+          opts.scoreThreshold ?? (namedPdf ? 0 : RAG_DEFAULT_SCORE_THRESHOLD),
           opts.collection,
           undefined,
           minFinalScore,
@@ -172,7 +177,7 @@ export class RagPipelineService {
         // off-topic question from a real one on a large general-prose library;
         // a model can, at ~8B. Judged against the rewritten query, which is the
         // standalone form of what the user is asking this turn.
-        if (relevantDocs.length > 0) {
+        if (relevantDocs.length > 0 && (!namedPdf || opts.relevanceCheckModel)) {
           const checkModel =
             opts.relevanceCheckModel !== undefined
               ? opts.relevanceCheckModel
@@ -211,6 +216,7 @@ export class RagPipelineService {
       renderRagBlock: (chunks) =>
         SYSTEM_PROMPTS.rag_context(buildContextBlock(chunks)),
       contextWindow,
+      ...(explicitPdfSearch && { ragShare: 1 }),
       ratio,
       ragPlacement: opts.ragPlacement ?? RAG_PLACEMENT,
     })

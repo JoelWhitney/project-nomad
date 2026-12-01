@@ -1076,7 +1076,8 @@ export class RagService {
       const searchResults = await this.qdrant!.search(RagService.CONTENT_COLLECTION_NAME, {
         vector: response.embeddings[0],
         limit: searchLimit,
-        score_threshold: scoreThreshold,
+        ...(scoreThreshold > 0 ? { score_threshold: scoreThreshold } : {}),
+        ...(sources?.length ? { params: { exact: true } } : {}),
         with_payload: true,
         filter: {
           // Denylist, not allowlist: a point with no `active` field at all
