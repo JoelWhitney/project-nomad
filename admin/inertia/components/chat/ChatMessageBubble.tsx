@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { getChatSourceLink, getChatSourcePreview } from '~/lib/chat_source_link'
 import classNames from '~/lib/classNames'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -5,11 +7,44 @@ import { ChatMessage } from '../../../types/chat'
 
 export interface ChatMessageBubbleProps {
   message: ChatMessage
+  fileBrowserUrl?: string
+  kiwixUrl?: string
   // Offered on the latest answer when it was cut off at the length limit.
   onContinue?: () => void
 }
 
-export default function ChatMessageBubble({ message, onContinue }: ChatMessageBubbleProps) {
+function ChatSourcePreview({ src, caption }: { src: string; caption: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return null
+
+  return (
+    <figure>
+      <img
+        src={src}
+        alt={caption}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="max-h-96 max-w-full rounded border border-border-subtle bg-white object-contain"
+      />
+      <figcaption className="mt-1 text-xs text-text-secondary">{caption}</figcaption>
+    </figure>
+  )
+}
+
+export default function ChatMessageBubble({
+  message,
+  fileBrowserUrl,
+  kiwixUrl,
+  onContinue,
+}: ChatMessageBubbleProps) {
+  const previews =
+    message.role === 'assistant' && !message.isStreaming
+      ? (message.sources ?? [])
+          .map(getChatSourcePreview)
+          .filter((preview) => preview !== undefined)
+          .slice(0, 3)
+      : []
+
   return (
     <div
       className={classNames(
@@ -130,16 +165,43 @@ export default function ChatMessageBubble({ message, onContinue }: ChatMessageBu
           )}
         </div>
       )}
+      {previews.length > 0 && (
+        <div className="mt-3 space-y-3">
+          {previews.map((preview) => (
+            <ChatSourcePreview key={preview.src} {...preview} />
+          ))}
+        </div>
+      )}
       {message.role === 'assistant' && message.sources && message.sources.length > 0 && (
         <div className="mt-3 border-t border-border-subtle pt-2 text-xs text-text-primary">
           <div className="mb-1 font-medium">Sources</div>
           <ul className="space-y-0.5">
-            {message.sources.map((src, idx) => (
-              <li key={idx}>
-                {src.title}
-                {src.date && <span className="text-text-secondary"> ({src.date})</span>}
-              </li>
-            ))}
+            {message.sources.map((src, idx) => {
+              const { href, unavailable } = getChatSourceLink(
+                src,
+                window.location.origin,
+                fileBrowserUrl,
+                kiwixUrl
+              )
+              return (
+                <li key={idx}>
+                  {href ? (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-desert-green underline hover:text-desert-green/80"
+                    >
+                      {src.title}
+                    </a>
+                  ) : (
+                    src.title
+                  )}
+                  {src.date && <span className="text-text-secondary"> ({src.date})</span>}
+                  {unavailable && <span className="text-text-secondary"> {unavailable}</span>}
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}

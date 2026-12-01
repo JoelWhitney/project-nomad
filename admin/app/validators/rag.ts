@@ -25,6 +25,13 @@ export const fileSourceSchema = vine.compile(
   })
 )
 
+export const filePreviewSchema = vine.compile(
+  vine.object({
+    source: vine.string().minLength(1),
+    page: vine.number().withoutDecimals().min(1).optional(),
+  })
+)
+
 export const estimateBatchSchema = vine.compile(
   vine.object({
     files: vine

@@ -23,6 +23,8 @@ import { SERVICE_NAMES } from '../../constants/service_names.js'
 import { removeStopwords } from 'stopword'
 import { randomUUID } from 'node:crypto'
 import { join, relative, resolve, sep } from 'node:path'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { joinPdfPages, mostRelevantPdfPage, type PdfPageSpan } from '../utils/pdf_page_spans.js'
 import KVStore from '#models/kv_store'
 import KbIngestState from '#models/kb_ingest_state'
 import { decideScanAction, type IngestPolicy } from '../utils/kb_ingest_decision.js'
@@ -350,7 +352,8 @@ export class RagService {
   public async embedAndStoreText(
     text: string,
     metadata: Record<string, any> = {},
-    onProgress?: (percent: number) => Promise<void>
+    onProgress?: (percent: number) => Promise<void>,
+    pdfPages?: PdfPageSpan[]
   ): Promise<{ chunks: number } | null> {
     try {
       await this._ensureCollection(
@@ -489,11 +492,20 @@ export class RagService {
           )
         }
 
+        // The character tokenizer advances by a fixed stride. Its reported
+        // offsets can drift for overlapping chunks when it searches for text
+        // starting at the previous chunk's end.
+        const startIndex = index * (targetCharsPerChunk - overlapChars)
+        const pdfPage = pdfPages && mostRelevantPdfPage(pdfPages, {
+          startIndex,
+          endIndex: startIndex + chunkResults[index].tokenCount,
+        })
         return {
           id: randomUUID(), // qdrant requires either uuid or unsigned int
           vector: embeddings[index],
           payload: {
             ...metadata,
+            ...(pdfPage && { pdf_page: pdfPage }),
             text: sanitizedText,
             chunk_index: index,
             total_chunks: chunks.length,
@@ -541,7 +553,7 @@ export class RagService {
       .toBuffer()
   }
 
-  private async convertPDFtoImages(filebuffer: Buffer): Promise<Buffer[]> {
+  private async convertPDFtoImages(filebuffer: Buffer): Promise<{ num: number; buffer: Buffer }[]> {
     const converted = await fromBuffer(filebuffer, {
       quality: 50,
       density: 200,
@@ -549,14 +561,9 @@ export class RagService {
     }).bulk(-1, {
       responseType: 'buffer',
     })
-    return converted.filter((res) => res.buffer).map((res) => res.buffer!)
-  }
-
-  private async extractPDFText(filebuffer: Buffer): Promise<string> {
-    const parser = new PDFParse({ data: filebuffer })
-    const data = await parser.getText()
-    await parser.destroy()
-    return data.text
+    return converted.flatMap((result) =>
+      result.buffer && result.page ? [{ num: result.page, buffer: result.buffer }] : []
+    )
   }
 
   private async extractTXTText(filebuffer: Buffer): Promise<string> {
@@ -579,24 +586,24 @@ export class RagService {
    * Will process the PDF and attempt to extract text.
    * If the extracted text is minimal, it will fallback to OCR on each page.
    */
-  private async processPDFFile(fileBuffer: Buffer): Promise<string> {
-    let extractedText = await this.extractPDFText(fileBuffer)
-
-    // Check if there was no extracted text or it was very minimal
-    if (!extractedText || extractedText.trim().length < 100) {
-      logger.debug('[RAG] PDF text extraction minimal, attempting OCR on pages')
-      // Convert PDF pages to images for OCR if text extraction was poor
-      const imageBuffers = await this.convertPDFtoImages(fileBuffer)
-      extractedText = ''
-
-      for (const imgBuffer of imageBuffers) {
-        const preprocessedImg = await this.preprocessImage(imgBuffer)
-        const pageText = await this.extractImageText(preprocessedImg)
-        extractedText += pageText + '\n'
+  private async processPDFFile(fileBuffer: Buffer) {
+    const parser = new PDFParse({ data: fileBuffer })
+    try {
+      const result = await parser.getText()
+      if (result.pages.map(({ text }) => text).join('').trim().length >= 100) {
+        return joinPdfPages(result.pages)
       }
+    } finally {
+      await parser.destroy()
     }
 
-    return extractedText
+    logger.debug('[RAG] PDF text extraction minimal, attempting OCR on pages')
+    const pages = []
+    for (const { num, buffer } of await this.convertPDFtoImages(fileBuffer)) {
+      const image = await this.preprocessImage(buffer)
+      pages.push({ num, text: await this.extractImageText(image) })
+    }
+    return joinPdfPages(pages)
   }
 
   /**
@@ -824,7 +831,8 @@ export class RagService {
     filepath: string,
     deleteAfterEmbedding: boolean = false,
     onProgress?: (percent: number) => Promise<void>,
-    collection?: string
+    collection?: string,
+    pdfPages?: PdfPageSpan[]
   ): Promise<{ success: boolean; message: string; chunks?: number }> {
     if (!extractedText || extractedText.trim().length === 0) {
       return {
@@ -839,7 +847,8 @@ export class RagService {
         source: filepath,
         ...(collection ? { collection } : {}),
       },
-      onProgress
+      onProgress,
+      pdfPages
     )
 
     if (!embedResult) {
@@ -904,13 +913,17 @@ export class RagService {
       // Report ~10% when extraction begins; actual embedding progress follows via callback
       if (onProgress) await onProgress(10)
       let extractedText: string
+      let pdfPages: PdfPageSpan[] | undefined
       switch (fileType) {
         case 'image':
           extractedText = await this.processImageFile(fileBuffer!)
           break
-        case 'pdf':
-          extractedText = await this.processPDFFile(fileBuffer!)
+        case 'pdf': {
+          const pdf = await this.processPDFFile(fileBuffer!)
+          extractedText = pdf.text
+          pdfPages = pdf.spans
           break
+        }
         case 'docx':
           extractedText = await this.processDocxFile(fileBuffer!)
           break
@@ -933,7 +946,8 @@ export class RagService {
         filepath,
         deleteAfterEmbedding,
         scaledProgress,
-        collection
+        collection,
+        pdfPages
       )
     } catch (error) {
       logger.error('[RAG] Error processing and embedding file:', error)
@@ -1067,6 +1081,8 @@ export class RagService {
         created_at: (result.payload?.created_at as number) || 0,
         // Enhanced ZIM metadata (likely be undefined for non-ZIM content)
         article_title: result.payload?.article_title as string | undefined,
+        article_path: result.payload?.article_path as string | undefined,
+        pdf_page: result.payload?.pdf_page as number | undefined,
         section_title: result.payload?.section_title as string | undefined,
         full_title: result.payload?.full_title as string | undefined,
         hierarchy: result.payload?.hierarchy as string | undefined,
@@ -1158,6 +1174,8 @@ export class RagService {
           source: result.source,
           // Enhanced ZIM metadata (likely be undefined for non-ZIM content)
           article_title: result.article_title,
+          article_path: result.article_path,
+          pdf_page: result.pdf_page,
           section_title: result.section_title,
           full_title: result.full_title,
           hierarchy: result.hierarchy,
@@ -1800,6 +1818,55 @@ export class RagService {
       return { content, extension, fileName }
     } catch (error) {
       logger.warn({ err: error, source }, '[RagService.readFileContent] read failed')
+      return null
+    }
+  }
+
+  public async renderSourcePreview(source: string, page?: number): Promise<Buffer | null> {
+    const upload = this.resolveUploadPath(source)
+    if (!upload) return null
+
+    const type = determineFileType(upload)
+    if (page === undefined ? type !== 'image' : type !== 'pdf') return null
+
+    try {
+      const uploadsRoot = await realpath(resolve(RagService.UPLOADS_STORAGE_PATH))
+      const file = await realpath(upload)
+      if (!file.startsWith(uploadsRoot + sep)) return null
+
+      const stats = await stat(file)
+      if (!stats.isFile() || stats.size > 64 * 1024 * 1024) return null
+
+      if (page === undefined) {
+        return await sharp(file, { limitInputPixels: 40_000_000 })
+          .autoOrient()
+          .resize({ width: 1400, height: 1600, fit: 'inside', withoutEnlargement: true })
+          .png()
+          .toBuffer()
+      }
+
+      const parser = new PDFParse({ data: await readFile(file) })
+      try {
+        const selection = { partial: [page] }
+        const { pages: pageInfo } = await parser.getInfo({ ...selection, parsePageInfo: true })
+        const dimensions = pageInfo[0]
+        if (!dimensions || !(dimensions.width > 0 && dimensions.height > 0)) return null
+        const scale = Math.min(1200 / dimensions.width, 1600 / dimensions.height)
+        if (!Number.isFinite(scale) || Math.min(dimensions.width, dimensions.height) * scale < 1) {
+          return null
+        }
+        const { pages } = await parser.getScreenshot({
+          ...selection,
+          scale,
+          imageDataUrl: false,
+        })
+        const preview = pages[0]
+        return preview?.pageNumber === page ? Buffer.from(preview.data) : null
+      } finally {
+        await parser.destroy()
+      }
+    } catch (error) {
+      logger.debug({ err: error }, '[RAG] Could not render source preview')
       return null
     }
   }

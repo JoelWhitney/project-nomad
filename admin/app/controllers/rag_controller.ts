@@ -7,7 +7,7 @@ import app from '@adonisjs/core/services/app'
 import { randomBytes } from 'node:crypto'
 import { sanitizeFilename } from '../utils/fs.js'
 import { basename } from 'node:path'
-import { deleteFileSchema, embedFileSchema, estimateBatchSchema, fileSourceSchema, getJobStatusSchema } from '#validators/rag'
+import { deleteFileSchema, embedFileSchema, estimateBatchSchema, filePreviewSchema, fileSourceSchema, getJobStatusSchema } from '#validators/rag'
 import logger from '@adonisjs/core/services/logger'
 import { sanitizeCollectionName } from '../../constants/kb_collections.js'
 
@@ -284,6 +284,18 @@ export default class RagController {
       return response.status(404).json({ error: 'File not found or not viewable' })
     }
     return response.status(200).json(result)
+  }
+
+  public async getFilePreview({ request, response }: HttpContext) {
+    const { source, page } = await request.validateUsing(filePreviewSchema)
+    const preview = await this.ragService.renderSourcePreview(source, page)
+    if (!preview) {
+      return response.status(404).json({ error: 'Source preview unavailable' })
+    }
+    response.header('Content-Type', 'image/png')
+    response.header('X-Content-Type-Options', 'nosniff')
+    response.header('Cache-Control', 'private, no-store')
+    return response.send(preview)
   }
 
   public async downloadFile({ request, response }: HttpContext) {

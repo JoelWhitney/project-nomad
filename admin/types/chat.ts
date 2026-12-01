@@ -1,12 +1,14 @@
 /**
  * A single provenance entry under an assistant answer: the document a chunk of
  * injected context came from. `source` is the originating file/ZIM path and is
- * what dedupes the list; `title` is what the user actually reads.
+ * used with `articlePath` to identify individual ZIM articles.
  */
 export interface ChatSource {
   title: string
   date?: string
   source?: string
+  articlePath?: string
+  pdfPage?: number
 }
 
 export interface ChatMessage {

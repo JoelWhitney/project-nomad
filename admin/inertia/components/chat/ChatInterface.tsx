@@ -8,6 +8,9 @@ import ChatAssistantAvatar from './ChatAssistantAvatar'
 import BouncingDots from '../BouncingDots'
 import { usePage } from '@inertiajs/react'
 import InfoTooltip from '../InfoTooltip'
+import { useInstalledServices } from '~/hooks/useServiceInstalledStatus'
+import { SERVICE_NAMES } from '../../../constants/service_names'
+import { getServiceLink } from '~/lib/navigation'
 import { visionAttachmentGuidance } from '../../lib/vision_guidance'
 
 interface ChatInterfaceProps {
@@ -39,6 +42,22 @@ export default function ChatInterface({
   chatSuggestionsLoading = false,
 }: ChatInterfaceProps) {
   const { aiAssistantName } = usePage<{ aiAssistantName: string }>().props
+  const { data: services } = useInstalledServices()
+  const fileBrowser = services?.find(
+    (service) =>
+      service.service_name === SERVICE_NAMES.FILEBROWSER &&
+      service.installed &&
+      service.status === 'running'
+  )
+  const kiwix = services?.find(
+    (service) =>
+      service.service_name === SERVICE_NAMES.KIWIX &&
+      service.installed &&
+      service.status === 'running'
+  )
+  const fileBrowserUrl =
+    fileBrowser && getServiceLink(fileBrowser.ui_location ?? '', fileBrowser.custom_url)
+  const kiwixUrl = kiwix && getServiceLink(kiwix.ui_location ?? '', kiwix.custom_url)
   const [input, setInput] = useState('')
   const [images, setImages] = useState<ChatImageAttachment[]>([])
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -214,6 +233,8 @@ export default function ChatInterface({
                 {message.role === 'assistant' && <ChatAssistantAvatar />}
                 <ChatMessageBubble
                   message={message}
+                  fileBrowserUrl={fileBrowserUrl}
+                  kiwixUrl={kiwixUrl}
                   onContinue={
                     idx === messages.length - 1 && !isLoading
                       ? () => onSendMessage(CONTINUE_PROMPT, [])

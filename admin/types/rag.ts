@@ -35,6 +35,8 @@ export type RAGResult = {
   chunk_index: number
   created_at: number
   article_title?: string
+  article_path?: string
+  pdf_page?: number
   section_title?: string
   full_title?: string
   hierarchy?: string

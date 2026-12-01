@@ -81,21 +81,22 @@ export function buildContextBlock(docs: BudgetableChunk[]): string {
  * reached the model, so citing it would credit the answer to a document it was
  * not based on -- the exact failure the citation list exists to prevent.
  *
- * Dedupes on the originating path so a dozen chunks out of one archive collapse
- * to one entry, falling back to the title when a point carries no path. Points
- * with neither are skipped rather than shown as "Unknown source": an entry the
- * user cannot act on is worse than one fewer entry.
+ * Deduplicate chunks from the same file or ZIM article. Fall back to the title
+ * when a chunk has no source path.
  */
 export function buildCitations(docs: BudgetableChunk[]): ChatSource[] {
   const seen = new Set<string>()
   const sources: ChatSource[] = []
 
   for (const doc of docs) {
-    const title =
-      doc.metadata?.archive_title || doc.metadata?.full_title || doc.metadata?.article_title
     const path = doc.metadata?.source as string | undefined
-    const key = path || title
-    if (!key || seen.has(key)) continue
+    const articlePath = path?.endsWith('.zim') ? doc.metadata?.article_path || undefined : undefined
+    const title = articlePath
+      ? doc.metadata?.article_title || doc.metadata?.full_title || articlePath
+      : doc.metadata?.archive_title || doc.metadata?.full_title || doc.metadata?.article_title
+    if (!path && !title) continue
+    const key = JSON.stringify([path || title, articlePath])
+    if (seen.has(key)) continue
     seen.add(key)
 
     sources.push({
@@ -104,6 +105,8 @@ export function buildCitations(docs: BudgetableChunk[]): ChatSource[] {
       title: title || path!.split('/').pop() || path!,
       date: doc.metadata?.archive_date,
       source: path,
+      ...(articlePath && { articlePath }),
+      ...(doc.metadata?.pdf_page && { pdfPage: doc.metadata.pdf_page }),
     })
   }
 

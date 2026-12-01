@@ -16,7 +16,7 @@ import { buildCitations } from '../../app/utils/rag_prompt.js'
 
 const chunk = (metadata: Record<string, any>) => ({ text: 'body', score: 0.5, metadata })
 
-test('buildCitations collapses many chunks from one archive into a single entry', () => {
+test('buildCitations collapses chunks from the same archive when they have no article path', () => {
   const sources = buildCitations([
     chunk({ source: '/zim/survival.zim', archive_title: 'Survival Library' }),
     chunk({ source: '/zim/survival.zim', archive_title: 'Survival Library' }),
@@ -25,6 +25,23 @@ test('buildCitations collapses many chunks from one archive into a single entry'
 
   assert.equal(sources.length, 1)
   assert.equal(sources[0].title, 'Survival Library')
+})
+
+test('buildCitations keeps distinct articles in the same archive', () => {
+  const archive = { source: '/app/storage/zim/wiki.zim', archive_title: 'Wiki' }
+  const sources = buildCitations([
+    chunk({ ...archive, article_path: 'A/Water', article_title: 'Water' }),
+    chunk({ ...archive, article_path: 'A/Water', full_title: 'Water treatment' }),
+    chunk({ ...archive, article_path: 'A/Fire', article_title: 'Fire' }),
+  ])
+
+  assert.deepEqual(
+    sources.map(({ title, articlePath }) => [title, articlePath]),
+    [
+      ['Water', 'A/Water'],
+      ['Fire', 'A/Fire'],
+    ]
+  )
 })
 
 test('buildCitations dedupes on path, not title, so same-named archives stay distinct', () => {
@@ -40,7 +57,7 @@ test('buildCitations dedupes on path, not title, so same-named archives stay dis
   )
 })
 
-test('buildCitations prefers the archive title over per-article titles', () => {
+test('buildCitations uses the archive title when no article path is available', () => {
   const [source] = buildCitations([
     chunk({
       source: '/zim/ifixit.zim',
@@ -106,4 +123,13 @@ test('buildCitations preserves injection order', () => {
     sources.map((s) => s.title),
     ['Second', 'First']
   )
+})
+
+test('keeps the PDF page from the highest-ranked cited chunk', () => {
+  const source = '/app/storage/kb_uploads/guide.pdf'
+  const citations = buildCitations([
+    chunk({ source, pdf_page: 7 }),
+    chunk({ source, pdf_page: 3 }),
+  ])
+  assert.deepEqual(citations.map((citation) => citation.pdfPage), [7])
 })

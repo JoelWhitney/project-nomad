@@ -51,6 +51,7 @@ import {
   getJobStatusSchema,
   deleteFileSchema,
   embedFileSchema,
+  filePreviewSchema,
   fileSourceSchema,
   estimateBatchSchema,
 } from '#validators/rag'
@@ -444,6 +445,11 @@ router
       summary: 'Get RAG file content',
       tags: ['rag'],
       query: fileSourceSchema,
+    })
+    documented(router.get('/files/preview', [RagController, 'getFilePreview']), {
+      summary: 'Render an image or PDF page from a RAG upload',
+      tags: ['rag'],
+      query: filePreviewSchema,
     })
     documented(router.get('/files/download', [RagController, 'downloadFile']), {
       summary: 'Download a RAG file',
