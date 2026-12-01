@@ -333,18 +333,16 @@ ${context}
 HOW TO ANSWER:
 1. When the context contains what was asked for, base your answer on it and answer
    directly and specifically.
-2. When it does not, ignore it and answer from your own general knowledge. Do this
-   silently — do not mention the knowledge base, the context, or the fact that it lacked
-   an answer, and do not apologize.
-3. Never narrate your retrieval or reasoning process. Do not write "according to Context 1",
-   "the context is unrelated, but", "I couldn't find specific context", or similar. Just
-   give the answer as if you simply knew it.
-4. Do not fabricate specifics (numbers, names, procedures) that are neither supported by
-   the context nor part of your reliable knowledge.
-5. After a claim supported by a source in this context, add its citation marker
-   inline, for example [1] or [1][2]. Use only the numbers explicitly marked
-   "cite as" in this context. Do not reuse numbers from earlier answers,
-   cite general knowledge, or write a separate reference list.
+2. If no source supports the answer, respond from general model knowledge when
+   appropriate. Do not cite unrelated passages or invent sources.
+3. If the answer combines information from sources and general knowledge,
+   clearly label the general-knowledge portions.
+4. After each claim supported by a source, add its citation marker inline,
+   for example [1] or [1][2]. Use only numbers explicitly marked "cite as" in
+   this context. Do not reuse earlier citation numbers, add a separate reference
+   list, or narrate the retrieval process.
+5. Do not invent specific facts you cannot support from a source or from
+   reliable general knowledge.
 
 Format your response using markdown for readability.
 `,

@@ -40,3 +40,20 @@ test('links known citation markers in prose and preserves unknown numbers, code,
     code,
   ])
 })
+
+test('shows the source notice only for finished answers with no recognized inline citation', () => {
+  const citations = new Map([[1, { href: '/guide', title: 'Guide' }]])
+  for (const [text, finished, expected] of [
+    ['A general answer.', true, 2],
+    ['An unknown marker [2].', true, 2],
+    ['A supported claim [1].', true, 1],
+    ['Still generating.', false, 1],
+  ] as const) {
+    const tree: Root = {
+      type: 'root',
+      children: [{ type: 'paragraph', children: [{ type: 'text', value: text }] }],
+    }
+    remarkChatCitations(citations, finished)(tree)
+    assert.equal(tree.children.length, expected)
+  }
+})

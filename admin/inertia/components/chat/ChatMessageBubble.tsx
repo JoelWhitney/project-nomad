@@ -109,7 +109,10 @@ export default function ChatMessageBubble({
       >
         {message.role === 'assistant' ? (
           <ReactMarkdown
-            remarkPlugins={[remarkGfm, [remarkChatCitations, inlineCitations]]}
+            remarkPlugins={[
+              remarkGfm,
+              [remarkChatCitations, inlineCitations, !message.isStreaming],
+            ]}
             components={{
               code: ({ node, className, children, ...props }: any) => {
                 const isInline = !className?.includes('language-')
@@ -189,7 +192,10 @@ export default function ChatMessageBubble({
       )}
       {message.role === 'assistant' && sources.length > 0 && (
         <div className="mt-3 border-t border-border-subtle pt-2 text-xs text-text-primary">
-          <div className="mb-1 font-medium">Sources</div>
+          <div className="mb-1 font-medium">Retrieved sources</div>
+          <p className="mb-1 text-text-secondary">
+            The assistant received these sources. Inline citations show which ones it referenced in the answer.
+          </p>
           <ul className="space-y-0.5">
             {sources.map(({ source, id, href, unavailable }) => (
               <li key={id} id={id}>

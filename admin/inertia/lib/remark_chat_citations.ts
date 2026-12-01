@@ -5,9 +5,12 @@ export interface InlineCitation {
   title: string
 }
 
-export function remarkChatCitations(citations: ReadonlyMap<number, InlineCitation>) {
+export function remarkChatCitations(
+  citations: ReadonlyMap<number, InlineCitation>,
+  showSourceNotice = false
+) {
   return (tree: Root) => {
-    if (citations.size === 0) return
+    let hasCitation = false
 
     function replaceText(parent: Parent) {
       parent.children = parent.children.flatMap((node): RootContent[] => {
@@ -24,6 +27,7 @@ export function remarkChatCitations(citations: ReadonlyMap<number, InlineCitatio
           const citation = citations.get(Number(match[1]))
           if (!citation) continue
 
+          hasCitation = true
           const index = match.index ?? 0
           if (index > end) parts.push({ type: 'text', value: node.value.slice(end, index) })
           parts.push({
@@ -41,6 +45,19 @@ export function remarkChatCitations(citations: ReadonlyMap<number, InlineCitatio
       })
     }
 
-    replaceText(tree)
+    if (citations.size > 0) replaceText(tree)
+
+    if (showSourceNotice && !hasCitation && tree.children.length > 0) {
+      tree.children.push({
+        type: 'paragraph',
+        children: [{
+          type: 'emphasis',
+          children: [{
+            type: 'text',
+            value: 'No supporting sources cited. This answer may draw on general model knowledge.',
+          }],
+        }],
+      })
+    }
   }
 }
