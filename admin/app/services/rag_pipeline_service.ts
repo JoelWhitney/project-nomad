@@ -127,14 +127,19 @@ export class RagPipelineService {
       logger.debug('[RagPipeline] Retrieval disabled by setting, skipping')
     } else {
       const rewriteStart = Date.now()
-      const { query: retrievalQuery, didRewrite } = await this.resolveRetrievalQuery(
+      const { query: resolvedQuery, didRewrite } = await this.resolveRetrievalQuery(
         conversation,
         model,
         opts
       )
       trace.timings.rewriteMs = Date.now() - rewriteStart
+      const namedPdf =
+        resolvedQuery && /\.pdf\b/i.test(query.content)
+          ? await this.ragService.findNamedPdfSearch(query.content)
+          : undefined
+      const retrievalQuery = namedPdf?.query ?? resolvedQuery
       trace.rewrittenQuery = retrievalQuery
-      trace.didRewrite = didRewrite
+      trace.didRewrite = didRewrite && !namedPdf
 
       if (retrievalQuery) {
         const retrievalStart = Date.now()
@@ -149,7 +154,8 @@ export class RagPipelineService {
           opts.collection,
           undefined,
           minFinalScore,
-          floor
+          floor,
+          namedPdf?.sources
         )
         trace.timings.retrievalMs = Date.now() - retrievalStart
         trace.retrieved = relevantDocs

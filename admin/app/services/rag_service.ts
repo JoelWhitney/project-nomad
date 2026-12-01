@@ -24,6 +24,7 @@ import { removeStopwords } from 'stopword'
 import { randomUUID } from 'node:crypto'
 import { join, relative, resolve, sep } from 'node:path'
 import { readFile, realpath, stat } from 'node:fs/promises'
+import { findNamedPdfSearch } from '../utils/named_pdf_search.js'
 import { joinPdfPages, mostRelevantPdfPage, type PdfPageSpan } from '../utils/pdf_page_spans.js'
 import KVStore from '#models/kv_store'
 import KbIngestState from '#models/kb_ingest_state'
@@ -957,6 +958,21 @@ export class RagService {
     }
   }
 
+  public async findNamedPdfSearch(question: string) {
+    try {
+      const files = await listDirectoryContentsRecursive(
+        resolve(RagService.UPLOADS_STORAGE_PATH)
+      )
+      return findNamedPdfSearch(
+        question,
+        files.filter((file) => file.type === 'file').map((file) => file.key)
+      )
+    } catch (error) {
+      logger.debug({ err: error }, '[RAG] Could not look up named PDFs')
+      return undefined
+    }
+  }
+
   /**
    * Search for documents similar to the query text in the Qdrant knowledge base.
    * Uses a hybrid approach combining semantic similarity and keyword matching.
@@ -987,7 +1003,8 @@ export class RagService {
      */
     minFinalScore: number = 0,
     /** Optional sink for the floor's counts; see RetrievalFloorStats. */
-    floorOut?: RetrievalFloorStats
+    floorOut?: RetrievalFloorStats,
+    sources?: string[]
   ): Promise<Array<{ text: string; score: number; metadata?: Record<string, any> }>> {
     try {
       logger.debug(`[RAG] Starting similarity search for query: "${query}"`)
@@ -1066,7 +1083,12 @@ export class RagService {
           // (not yet backfilled) must still be found by default. Search
           // correctness must never depend on the backfill's timing.
           must_not: [{ key: 'active', match: { value: false } }],
-          ...(collection ? { must: [{ key: 'collection', match: { value: collection } }] } : {}),
+          must: [
+            ...(collection ? [{ key: 'collection', match: { value: collection } }] : []),
+            ...(sources?.length
+              ? [{ key: 'source', match: { any: sources.map((source) => this.sanitizeText(source)) } }]
+              : []),
+          ],
         },
       })
 
