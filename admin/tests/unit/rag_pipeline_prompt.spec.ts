@@ -81,17 +81,17 @@ test('context block: numbers each chunk from 1', () => {
 
 test('context block: labels with full_title when present', () => {
   const out = buildContextBlock([chunk('body', { full_title: 'Water - Boiling' })])
-  assert.equal(out, '[Context 1 — Water - Boiling]\nbody')
+  assert.equal(out, '[Context 1 — Water - Boiling — cite as [1]]\nbody')
 })
 
 test('context block: falls back to article_title', () => {
   const out = buildContextBlock([chunk('body', { article_title: 'Water' })])
-  assert.equal(out, '[Context 1 — Water]\nbody')
+  assert.equal(out, '[Context 1 — Water — cite as [1]]\nbody')
 })
 
 test('context block: full_title wins over article_title', () => {
   const out = buildContextBlock([chunk('body', { full_title: 'A - B', article_title: 'A' })])
-  assert.equal(out, '[Context 1 — A - B]\nbody')
+  assert.equal(out, '[Context 1 — A - B — cite as [1]]\nbody')
 })
 
 test('context block: never leaks the relevance score to the model', () => {

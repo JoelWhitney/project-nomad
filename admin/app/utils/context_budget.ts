@@ -51,7 +51,7 @@ export type BudgetChunk = { text: string; metadata?: Record<string, any> }
  */
 export type RagPlacement = 'tail' | 'front'
 
-export type BudgetInputs = {
+export type BudgetInputs<Chunk extends BudgetChunk = BudgetChunk> = {
   /** Stable system blocks (NOMAD.md, formatting rules), in final order. */
   systemBlocks: BudgetMessage[]
   /** Prior conversation, oldest first, excluding the current question. */
@@ -59,9 +59,9 @@ export type BudgetInputs = {
   /** The current user message. Never dropped. */
   query: BudgetMessage
   /** Retrieved chunks, best first. May be empty. */
-  ragChunks: BudgetChunk[]
+  ragChunks: Chunk[]
   /** Renders surviving chunks into the final context message. */
-  renderRagBlock: (chunks: BudgetChunk[]) => string
+  renderRagBlock: (chunks: Chunk[]) => string
   /** The resolved context window, in tokens. */
   contextWindow: number
   /** Learned per-model token-estimator correction. */
@@ -91,8 +91,9 @@ export type BudgetTrace = {
   numPredict: number
 }
 
-export type BudgetResult = {
+export type BudgetResult<Chunk extends BudgetChunk = BudgetChunk> = {
   messages: BudgetMessage[]
+  keptChunks: Chunk[]
   trace: BudgetTrace
   /**
    * What to send as num_predict: the space the window actually has left after
@@ -171,7 +172,7 @@ export function groupIntoTurns(history: BudgetMessage[]): BudgetMessage[][] {
  * are too large — and in that case the query is truncated visibly rather than
  * being handed to the backend to cut silently.
  */
-export function planPrompt(inputs: BudgetInputs): BudgetResult {
+export function planPrompt<Chunk extends BudgetChunk>(inputs: BudgetInputs<Chunk>): BudgetResult<Chunk> {
   const ratio = inputs.ratio ?? 1
   const placement = inputs.ragPlacement ?? 'tail'
   const contextWindow = inputs.contextWindow
@@ -217,7 +218,7 @@ export function planPrompt(inputs: BudgetInputs): BudgetResult {
   // the worst of both worlds, since it costs tokens without carrying a complete
   // fact. A chunk that doesn't fit is dropped, not shortened.
   const ragBudget = Math.max(0, Math.floor(Math.max(0, remaining) * (inputs.ragShare ?? DEFAULT_RAG_SHARE)))
-  const keptChunks: BudgetChunk[] = []
+  const keptChunks: Chunk[] = []
   let ragTokens = 0
 
   if (inputs.ragChunks.length > 0 && ragBudget > 0) {
@@ -298,6 +299,7 @@ export function planPrompt(inputs: BudgetInputs): BudgetResult {
 
   return {
     messages,
+    keptChunks,
     numPredict,
     trace: {
       contextWindow,

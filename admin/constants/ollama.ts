@@ -341,6 +341,10 @@ HOW TO ANSWER:
    give the answer as if you simply knew it.
 4. Do not fabricate specifics (numbers, names, procedures) that are neither supported by
    the context nor part of your reliable knowledge.
+5. After a claim supported by a source in this context, add its citation marker
+   inline, for example [1] or [1][2]. Use only the numbers explicitly marked
+   "cite as" in this context. Do not reuse numbers from earlier answers,
+   cite general knowledge, or write a separate reference list.
 
 Format your response using markdown for readability.
 `,

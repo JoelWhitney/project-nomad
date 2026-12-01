@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { getChatSourceLink, getChatSourcePreview } from '~/lib/chat_source_link'
+import { remarkChatCitations, type InlineCitation } from '~/lib/remark_chat_citations'
 import classNames from '~/lib/classNames'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -37,6 +38,19 @@ export default function ChatMessageBubble({
   kiwixUrl,
   onContinue,
 }: ChatMessageBubbleProps) {
+  const citationId = useId()
+  const sources = (message.sources ?? []).map((source, index) => ({
+    source,
+    id: `${citationId}-source-${index + 1}`,
+    ...getChatSourceLink(source, window.location.origin, fileBrowserUrl, kiwixUrl),
+  }))
+  const inlineCitations = new Map<number, InlineCitation>()
+  for (const { source, href, id } of sources) {
+    if (source.citationNumber !== undefined) {
+      inlineCitations.set(source.citationNumber, { href: href ?? `#${id}`, title: source.title })
+    }
+  }
+
   const previews =
     message.role === 'assistant' && !message.isStreaming
       ? (message.sources ?? [])
@@ -95,7 +109,7 @@ export default function ChatMessageBubble({
       >
         {message.role === 'assistant' ? (
           <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
+            remarkPlugins={[remarkGfm, [remarkChatCitations, inlineCitations]]}
             components={{
               code: ({ node, className, children, ...props }: any) => {
                 const isInline = !className?.includes('language-')
@@ -130,10 +144,11 @@ export default function ChatMessageBubble({
                   {children}
                 </blockquote>
               ),
-              a: ({ children, href }) => (
+              a: ({ children, href, title }) => (
                 <a
                   href={href}
-                  target="_blank"
+                  title={title}
+                  target={href?.startsWith(`#${citationId}-source-`) ? undefined : '_blank'}
                   rel="noopener noreferrer"
                   className="text-desert-green underline hover:text-desert-green/80"
                 >
@@ -172,36 +187,29 @@ export default function ChatMessageBubble({
           ))}
         </div>
       )}
-      {message.role === 'assistant' && message.sources && message.sources.length > 0 && (
+      {message.role === 'assistant' && sources.length > 0 && (
         <div className="mt-3 border-t border-border-subtle pt-2 text-xs text-text-primary">
           <div className="mb-1 font-medium">Sources</div>
           <ul className="space-y-0.5">
-            {message.sources.map((src, idx) => {
-              const { href, unavailable } = getChatSourceLink(
-                src,
-                window.location.origin,
-                fileBrowserUrl,
-                kiwixUrl
-              )
-              return (
-                <li key={idx}>
-                  {href ? (
-                    <a
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-desert-green underline hover:text-desert-green/80"
-                    >
-                      {src.title}
-                    </a>
-                  ) : (
-                    src.title
-                  )}
-                  {src.date && <span className="text-text-secondary"> ({src.date})</span>}
-                  {unavailable && <span className="text-text-secondary"> {unavailable}</span>}
-                </li>
-              )
-            })}
+            {sources.map(({ source, id, href, unavailable }) => (
+              <li key={id} id={id}>
+                {source.citationNumber !== undefined && `[${source.citationNumber}] `}
+                {href ? (
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-desert-green underline hover:text-desert-green/80"
+                  >
+                    {source.title}
+                  </a>
+                ) : (
+                  source.title
+                )}
+                {source.date && <span className="text-text-secondary"> ({source.date})</span>}
+                {unavailable && <span className="text-text-secondary"> {unavailable}</span>}
+              </li>
+            ))}
           </ul>
         </div>
       )}

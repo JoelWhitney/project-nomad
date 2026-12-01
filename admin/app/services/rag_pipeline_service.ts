@@ -203,14 +203,14 @@ export class RagPipelineService {
       query,
       ragChunks: candidateDocs,
       renderRagBlock: (chunks) =>
-        SYSTEM_PROMPTS.rag_context(buildContextBlock(chunks as RetrievedChunk[])),
+        SYSTEM_PROMPTS.rag_context(buildContextBlock(chunks)),
       contextWindow,
       ratio,
       ragPlacement: opts.ragPlacement ?? RAG_PLACEMENT,
     })
 
     trace.messages = plan.messages as OllamaChatMessage[]
-    trace.injected = candidateDocs.slice(0, plan.trace.chunksKept)
+    trace.injected = plan.keptChunks
     trace.budget = plan.trace
     trace.numCtx = contextWindow
     trace.numPredict = plan.numPredict

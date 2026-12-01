@@ -12,7 +12,7 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { buildCitations } from '../../app/utils/rag_prompt.js'
+import { buildCitations, buildContextBlock } from '../../app/utils/rag_prompt.js'
 
 const chunk = (metadata: Record<string, any>) => ({ text: 'body', score: 0.5, metadata })
 
@@ -132,4 +132,19 @@ test('keeps the PDF page from the highest-ranked cited chunk', () => {
     chunk({ source, pdf_page: 3 }),
   ])
   assert.deepEqual(citations.map((citation) => citation.pdfPage), [7])
+})
+
+test('prompt and reply share citation numbers for repeated chunks and distinct ZIM articles', () => {
+  const source = '/app/storage/zim/wiki.zim'
+  const chunks = [
+    chunk({ source, article_path: 'Water' }),
+    chunk({}),
+    chunk({ source, article_path: 'Water' }),
+    chunk({ source, article_path: 'Fire' }),
+  ]
+  assert.deepEqual(
+    Array.from(buildContextBlock(chunks).matchAll(/cite as \[([0-9]+)\]/g), (match) => match[1]),
+    ['1', '1', '2']
+  )
+  assert.deepEqual(buildCitations(chunks).map((source) => source.citationNumber), [1, 2])
 })

@@ -181,6 +181,16 @@ test('growing the conversation keeps the retained prefix stable across turns', (
   assert.equal(new Set(seen).size, 1, `prefix shifted between turns: ${JSON.stringify(seen)}`)
 })
 
+test('returns the exact chunks rendered after skipping an oversized chunk', () => {
+  const oversized = { text: 'too large '.repeat(4000) }
+  const small = { text: 'This chunk fits.' }
+  const result = planPrompt(makeInputs({ ragChunks: [oversized, small], contextWindow: 4096 }))
+
+  assert.deepEqual(result.keptChunks, [small])
+  assert.equal(result.trace.chunksKept, 1)
+  assert.equal(result.trace.chunksDropped, 1)
+})
+
 test('retrieved chunks are kept whole, best-first, within their share', () => {
   const chunks: BudgetChunk[] = [
     { text: words(100, 'best') },

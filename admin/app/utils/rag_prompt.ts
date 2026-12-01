@@ -60,15 +60,16 @@ export function getContextLimitsForModel(
  * stay in the logs and in the eval report.
  */
 export function buildContextBlock(docs: BudgetableChunk[]): string {
+  const { numbers } = collectCitations(docs)
   return docs
     .map((doc, idx) => {
+      const number = numbers[idx]
       const title =
         doc.metadata?.archive_title || doc.metadata?.full_title || doc.metadata?.article_title
       const date = doc.metadata?.archive_date
-      const label = title
-        ? `[Context ${idx + 1} — ${title}${date ? ` (${date})` : ''}]`
-        : `[Context ${idx + 1}]`
-      return `${label}\n${doc.text}`
+      const details = title ? ` — ${title}${date ? ` (${date})` : ''}` : ''
+      const citation = number ? ` — cite as [${number}]` : ''
+      return `[Context ${idx + 1}${details}${citation}]\n${doc.text}`
     })
     .join('\n\n')
 }
@@ -85,19 +86,26 @@ export function buildContextBlock(docs: BudgetableChunk[]): string {
  * when a chunk has no source path.
  */
 export function buildCitations(docs: BudgetableChunk[]): ChatSource[] {
-  const seen = new Set<string>()
+  return collectCitations(docs).sources
+}
+
+function collectCitations(docs: BudgetableChunk[]) {
+  const seen = new Map<string, number>()
   const sources: ChatSource[] = []
 
-  for (const doc of docs) {
+  const numbers = docs.map((doc) => {
     const path = doc.metadata?.source as string | undefined
     const articlePath = path?.endsWith('.zim') ? doc.metadata?.article_path || undefined : undefined
     const title = articlePath
       ? doc.metadata?.article_title || doc.metadata?.full_title || articlePath
       : doc.metadata?.archive_title || doc.metadata?.full_title || doc.metadata?.article_title
-    if (!path && !title) continue
+    if (!path && !title) return undefined
     const key = JSON.stringify([path || title, articlePath])
-    if (seen.has(key)) continue
-    seen.add(key)
+    const existing = seen.get(key)
+    if (existing !== undefined) return existing
+
+    const citationNumber = sources.length + 1
+    seen.set(key, citationNumber)
 
     sources.push({
       // A user-uploaded PDF carries no embedded title, so fall back to its
@@ -105,10 +113,12 @@ export function buildCitations(docs: BudgetableChunk[]): ChatSource[] {
       title: title || path!.split('/').pop() || path!,
       date: doc.metadata?.archive_date,
       source: path,
+      citationNumber,
       ...(articlePath && { articlePath }),
       ...(doc.metadata?.pdf_page && { pdfPage: doc.metadata.pdf_page }),
     })
-  }
+    return citationNumber
+  })
 
-  return sources
+  return { sources, numbers }
 }

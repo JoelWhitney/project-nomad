@@ -9,6 +9,7 @@ export interface ChatSource {
   source?: string
   articlePath?: string
   pdfPage?: number
+  citationNumber?: number
 }
 
 export interface ChatMessage {
