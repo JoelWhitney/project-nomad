@@ -16,6 +16,7 @@ import { DEFAULT_KEEP_ALIVE } from '../../constants/ollama.js'
 import { resolveResponseStyle } from '../utils/response_style.js'
 import { resolveSamplerProfile } from '../utils/sampler.js'
 import type { PipelineTrace } from '../../types/rag.js'
+import { addZimSourceImages } from '#services/zim_image_service'
 import { buildCitations } from '../utils/rag_prompt.js'
 import logger from '@adonisjs/core/services/logger'
 import { rm } from 'node:fs/promises'
@@ -265,6 +266,7 @@ export default class OllamaController {
         // Trailing citation event, written before end(). It carries no `message`
         // key, which is how the client tells it apart from Ollama's own chunks.
         if (sources.length > 0) {
+          await addZimSourceImages(sources, trace.injected, trace.rewrittenQuery, fullContent)
           response.response.write(`data: ${JSON.stringify({ sources })}
 
 `)
@@ -312,6 +314,9 @@ export default class OllamaController {
         this._logLengthStop(reqData.model, numCtx, numPredict, result.usage?.completionTokens)
       }
 
+      if (result?.message?.content) {
+        await addZimSourceImages(sources, trace.injected, trace.rewrittenQuery, result.message.content)
+      }
       if (sessionId && result?.message?.content) {
         await this.chatService.addMessage(sessionId, 'assistant', result.message.content, sources)
         const messageCount = await this.chatService.getMessageCount(sessionId)

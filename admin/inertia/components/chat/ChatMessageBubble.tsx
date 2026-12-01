@@ -54,7 +54,7 @@ export default function ChatMessageBubble({
   const previews =
     message.role === 'assistant' && !message.isStreaming
       ? (message.sources ?? [])
-          .map(getChatSourcePreview)
+          .map((source) => getChatSourcePreview(source, window.location.origin, kiwixUrl))
           .filter((preview) => preview !== undefined)
           .slice(0, 3)
       : []

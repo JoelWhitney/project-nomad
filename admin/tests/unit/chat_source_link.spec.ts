@@ -67,3 +67,17 @@ test('keeps legacy PDFs and external images as ordinary citations', () => {
     undefined
   )
 })
+
+test('uses Kiwix to serve an indexed ZIM image under the configured URL prefix', () => {
+  const citation = {
+    title: 'Sand filter',
+    source: '/app/storage/zim/Water Guides.zim',
+    articlePath: 'A/Filter',
+    zimImage: { path: 'I/Sand filter.webp', caption: 'Sand filter cross-section' },
+  }
+  assert.deepEqual(getChatSourcePreview(citation, origin, '/library'), {
+    src: 'http://nomad.lan/library/raw/water_guides/content/I/Sand%20filter.webp',
+    caption: 'Sand filter cross-section',
+  })
+  assert.equal(getChatSourcePreview(citation, origin), undefined)
+})

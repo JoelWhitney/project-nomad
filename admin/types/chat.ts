@@ -8,6 +8,7 @@ export interface ChatSource {
   date?: string
   source?: string
   articlePath?: string
+  zimImage?: { path: string; caption: string }
   pdfPage?: number
   citationNumber?: number
 }

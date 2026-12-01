@@ -19,6 +19,16 @@ function serviceUrl(base: string, path: string, origin: string, hash = ''): stri
   }
 }
 
+function zimArchiveName(source: string): string {
+  return sourceToDisplayName(source)
+    .slice(0, -4)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replaceAll(' ', '_')
+    .replaceAll('+', 'plus')
+}
+
 export function getChatSourceLink(
   citation: ChatSource,
   origin: string,
@@ -39,13 +49,7 @@ export function getChatSourceLink(
   if (bucket === 'zim' && source.endsWith('.zim') && articlePath) {
     if (!kiwixUrl) return { unavailable: 'The archive reader is unavailable.' }
     const article = encodePath(articlePath)
-    const archive = sourceToDisplayName(source)
-      .slice(0, -4)
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/\p{Diacritic}/gu, '')
-      .replaceAll(' ', '_')
-      .replaceAll('+', 'plus')
+    const archive = zimArchiveName(source)
     if (article && archive) {
       const destination = encodeURIComponent(archive) + '/' + article
       return { href: serviceUrl(kiwixUrl, '/viewer', origin, destination) }
@@ -56,10 +60,22 @@ export function getChatSourceLink(
 }
 
 export function getChatSourcePreview(
-  citation: ChatSource
+  citation: ChatSource,
+  origin?: string,
+  kiwixUrl?: string
 ): { src: string; caption: string } | undefined {
-  const { source, title, pdfPage } = citation
-  if (!source || classifyKbFile(source) !== 'upload') return
+  const { source, title, pdfPage, zimImage } = citation
+  if (!source) return
+  const bucket = classifyKbFile(source)
+  if (bucket === 'zim' && source.endsWith('.zim') && zimImage && kiwixUrl && origin) {
+    const archive = zimArchiveName(source)
+    const path = encodePath(zimImage.path)
+    if (!archive || !path) return
+    const src = serviceUrl(kiwixUrl, `/raw/${encodeURIComponent(archive)}/content/${path}`, origin)
+    if (src) return { src, caption: zimImage.caption }
+    return
+  }
+  if (bucket !== 'upload') return
 
   const params = new URLSearchParams({ source })
   let caption = title
