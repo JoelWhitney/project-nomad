@@ -1,4 +1,4 @@
-import { IconPhoto, IconSend, IconWand, IconX } from '@tabler/icons-react'
+import { IconMicrophone, IconPhoto, IconPlayerStop, IconSend, IconWand, IconX } from '@tabler/icons-react'
 import { useState, useRef, useEffect } from 'react'
 import classNames from '~/lib/classNames'
 import { ChatImageAttachment, ChatMessage } from '../../../types/chat'
@@ -11,10 +11,13 @@ import InfoTooltip from '../InfoTooltip'
 import { useInstalledServices } from '~/hooks/useServiceInstalledStatus'
 import { SERVICE_NAMES } from '../../../constants/service_names'
 import { getServiceLink } from '~/lib/navigation'
+import { useVoicePrompt } from './use_voice_prompt'
 import { visionAttachmentGuidance } from '../../lib/vision_guidance'
 
 interface ChatInterfaceProps {
   messages: ChatMessage[]
+  sessionId: string | null
+  voiceEnabled: boolean
   onSendMessage: (message: string, images: ChatImageAttachment[]) => void
   visionCapability: ModelVisionCapability
   isLoading?: boolean
@@ -34,6 +37,8 @@ const SUPPORTED_VISION_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']
 
 export default function ChatInterface({
   messages,
+  sessionId,
+  voiceEnabled,
   onSendMessage,
   visionCapability,
   isLoading = false,
@@ -65,6 +70,21 @@ export default function ChatInterface({
   const imageInputRef = useRef<HTMLInputElement>(null)
   const previewUrlsRef = useRef<Set<string>>(new Set())
 
+  const voice = useVoicePrompt(
+    (transcript) =>
+      setInput((draft) => (draft && !/\s$/.test(draft) ? draft + ' ' : draft) + transcript),
+    isLoading || !voiceEnabled,
+    sessionId
+  )
+
+  useEffect(() => {
+    const field = textareaRef.current
+    if (field) {
+      field.style.height = 'auto'
+      field.style.height = `${Math.min(field.scrollHeight, 200)}px`
+    }
+  }, [input])
+
   useEffect(
     () => () => {
       previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
@@ -94,14 +114,11 @@ export default function ChatInterface({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if ((input.trim() || images.length > 0) && !isLoading) {
+    if ((input.trim() || images.length > 0) && !isLoading && !voice.busy) {
       onSendMessage(input.trim() || 'Describe the attached image.', images)
       setInput('')
       setImages([])
       if (imageInputRef.current) imageInputRef.current.value = ''
-      if (textareaRef.current) {
-        textareaRef.current.style.height = 'auto'
-      }
     }
   }
 
@@ -159,17 +176,10 @@ export default function ChatInterface({
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       handleSubmit(e)
     }
-  }
-
-  const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInput(e.target.value)
-    // Auto-resize textarea
-    e.target.style.height = 'auto'
-    e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`
   }
 
   return (
@@ -279,7 +289,7 @@ export default function ChatInterface({
             ))}
           </div>
         )}
-        <form onSubmit={handleSubmit} className="flex gap-3 items-end">
+        <form onSubmit={handleSubmit} className="flex items-end gap-2 sm:gap-3">
           <input
             ref={imageInputRef}
             type="file"
@@ -323,7 +333,7 @@ export default function ChatInterface({
             <textarea
               ref={textareaRef}
               value={input}
-              onChange={handleInput}
+              onChange={(event) => setInput(event.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={`Type your message to ${aiAssistantName}... (Shift+Enter for new line)`}
               className="w-full resize-none rounded-lg border border-border-default px-4 py-3 pr-12 focus:outline-none focus:ring-2 focus:ring-desert-green focus:border-transparent disabled:bg-surface-secondary disabled:text-text-muted"
@@ -333,11 +343,35 @@ export default function ChatInterface({
             />
           </div>
           <button
+            type="button"
+            onClick={() => void voice.toggle()}
+            disabled={!voiceEnabled || isLoading || (voice.busy && !voice.listening)}
+            aria-label={
+              voice.listening
+                ? 'Stop dictation'
+                : voice.installReady
+                  ? 'Install dictation language pack'
+                  : 'Dictate a prompt'
+            }
+            className={classNames(
+              'mb-2 shrink-0 rounded-lg border border-border-default p-2.5 transition-colors sm:p-3',
+              voice.listening
+                ? 'bg-desert-green text-white'
+                : 'text-text-secondary hover:bg-surface-secondary disabled:cursor-not-allowed disabled:text-text-muted'
+            )}
+          >
+            {voice.listening ? (
+              <IconPlayerStop className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+            ) : (
+              <IconMicrophone className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+            )}
+          </button>
+          <button
             type="submit"
-            disabled={(!input.trim() && images.length === 0) || isLoading}
+            disabled={(!input.trim() && images.length === 0) || isLoading || voice.busy}
             className={classNames(
               'p-3 rounded-lg transition-all duration-200 flex-shrink-0 mb-2',
-              (!input.trim() && images.length === 0) || isLoading
+              (!input.trim() && images.length === 0) || isLoading || voice.busy
                 ? 'bg-border-default text-text-muted cursor-not-allowed'
                 : 'bg-desert-green text-white hover:bg-desert-green/90 hover:scale-105'
             )}
@@ -349,6 +383,7 @@ export default function ChatInterface({
             )}
           </button>
         </form>
+        {voice.notice && <p className="mt-2 text-xs text-text-muted" role="status">{voice.notice}</p>}
         <p className="mt-2 text-xs text-text-muted" aria-live="polite">
           {visionAttachmentGuidance(visionCapability)}
         </p>

@@ -735,6 +735,8 @@ export default function Chat({
           </div>
           <ChatInterface
             messages={messages}
+            sessionId={activeSessionId}
+            voiceEnabled={enabled}
             onSendMessage={handleSendMessage}
             visionCapability={selectedModelVisionCapability}
             isLoading={isStreamingResponse || chatMutation.isPending}

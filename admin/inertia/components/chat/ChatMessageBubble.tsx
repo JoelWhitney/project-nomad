@@ -111,7 +111,7 @@ export default function ChatMessageBubble({
           <ReactMarkdown
             remarkPlugins={[
               remarkGfm,
-              [remarkChatCitations, inlineCitations, !message.isStreaming],
+              [remarkChatCitations, inlineCitations, !message.isStreaming && !message.truncated],
             ]}
             components={{
               code: ({ node, className, children, ...props }: any) => {
@@ -171,7 +171,10 @@ export default function ChatMessageBubble({
       </div>
       {message.role === 'assistant' && message.truncated && !message.isStreaming && (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-2 text-xs text-text-secondary">
-          <span>This answer hit the length limit and was cut off.</span>
+          <span>
+            This answer hit the length limit and was cut off.
+            {message.thinking && ' Thinking and the answer share this limit.'}
+          </span>
           {onContinue && (
             <button
               type="button"
