@@ -9,7 +9,7 @@ import './index.css' // Custom styles for the uploader
 
 interface FileUploaderProps {
   minFiles?: number // minimum number of files required
-  maxFiles?: number
+  maxFiles?: number | null
   maxFileSize?: number // in bytes, e.g., 10485760 for 10MB
   fileTypes?: string[] // e.g., ['image/*', 'application/pdf']
   disabled?: boolean
