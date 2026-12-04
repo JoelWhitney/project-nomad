@@ -595,7 +595,7 @@ export default function KnowledgeBaseModal({
               <FileUploader
                 ref={fileUploaderRef}
                 minFiles={1}
-                maxFiles={5}
+                maxFiles={null}
                 onUpload={(uploadedFiles) => {
                   setFiles(Array.from(uploadedFiles))
                 }}
