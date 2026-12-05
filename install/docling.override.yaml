@@ -1,0 +1,35 @@
+# Install alongside compose.yml as compose.override.yaml.
+# Place the patched source checkout at ./source, or edit the two build paths.
+services:
+  admin:
+    build:
+      context: ./source
+    image: project-nomad:docling
+    pull_policy: never
+    environment:
+      PDF_INDEXING_ENGINE: docling
+      DOCLING_URL: http://docling:8000
+      DOCLING_FALLBACK: "true"
+  docling:
+    profiles: !reset []
+    build:
+      context: ./source/services/docling
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      DOCLING_MODEL: ${DOCLING_MODEL:-granite_docling_v2_2b}
+    volumes:
+      - docling-models:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 2m
+
+volumes:
+  docling-models:

@@ -13,6 +13,8 @@ import {
   ZIM_STORAGE_PATH,
 } from '../utils/fs.js'
 import { PDFParse } from 'pdf-parse'
+import env from '#start/env'
+import { DoclingService } from './docling_service.js'
 import { createWorker } from 'tesseract.js'
 import { fromBuffer } from 'pdf2pic'
 import JSZip from 'jszip'
@@ -833,7 +835,8 @@ export class RagService {
     deleteAfterEmbedding: boolean = false,
     onProgress?: (percent: number) => Promise<void>,
     collection?: string,
-    pdfPages?: PdfPageSpan[]
+    pdfPages?: PdfPageSpan[],
+    pdfParserModel?: string
   ): Promise<{ success: boolean; message: string; chunks?: number }> {
     if (!extractedText || extractedText.trim().length === 0) {
       return {
@@ -847,6 +850,7 @@ export class RagService {
       {
         source: filepath,
         ...(collection ? { collection } : {}),
+        ...(pdfParserModel ? { parser: 'granite-docling-v2', parser_model: pdfParserModel } : {}),
       },
       onProgress,
       pdfPages
@@ -891,12 +895,6 @@ export class RagService {
         return { success: false, message: 'Unsupported file type.' }
       }
 
-      // Read file buffer (not needed for ZIM as it reads directly)
-      const fileBuffer = fileType !== 'zim' ? await getFile(filepath, 'buffer') : null
-      if (fileType !== 'zim' && !fileBuffer) {
-        return { success: false, message: 'Failed to read the uploaded file.' }
-      }
-
       // Process based on file type
       // ZIM files are handled specially since they have their own embedding workflow
       if (fileType === 'zim') {
@@ -913,6 +911,25 @@ export class RagService {
       // Extract text based on file type
       // Report ~10% when extraction begins; actual embedding progress follows via callback
       if (onProgress) await onProgress(10)
+      let pdfParserModel: string | undefined
+      let doclingPdf: ReturnType<typeof joinPdfPages> | undefined
+      if (fileType === 'pdf' && env.get('PDF_INDEXING_ENGINE') === 'docling') {
+        try {
+          const docling = new DoclingService(env.get('DOCLING_URL') || 'http://docling:8000')
+          const result = await docling.convertPdf(filepath)
+          doclingPdf = joinPdfPages(result.pages)
+          pdfParserModel = result.model
+        } catch (error) {
+          if (env.get('DOCLING_FALLBACK') === false) throw error
+          logger.warn({ err: error }, '[RAG] Docling failed, falling back to standard PDF extraction')
+        }
+      }
+
+      const fileBuffer = doclingPdf ? null : await getFile(filepath, 'buffer')
+      if (!doclingPdf && !fileBuffer) {
+        return { success: false, message: 'Failed to read the uploaded file.' }
+      }
+
       let extractedText: string
       let pdfPages: PdfPageSpan[] | undefined
       switch (fileType) {
@@ -920,7 +937,7 @@ export class RagService {
           extractedText = await this.processImageFile(fileBuffer!)
           break
         case 'pdf': {
-          const pdf = await this.processPDFFile(fileBuffer!)
+          const pdf = doclingPdf ?? (await this.processPDFFile(fileBuffer!))
           extractedText = pdf.text
           pdfPages = pdf.spans
           break
@@ -948,7 +965,8 @@ export class RagService {
         deleteAfterEmbedding,
         scaledProgress,
         collection,
-        pdfPages
+        pdfPages,
+        pdfParserModel
       )
     } catch (error) {
       logger.error('[RAG] Error processing and embedding file:', error)
