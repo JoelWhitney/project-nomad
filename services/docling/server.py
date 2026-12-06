@@ -18,7 +18,10 @@ MODEL = os.getenv("DOCLING_MODEL", "granite_docling_v2_2b")
 MAX_BYTES = 256 * 1024 * 1024
 MAX_PAGES = 500
 CONVERSION_TIMEOUT = 25 * 60
-logger = logging.getLogger(__name__)
+# Leave time for Docling to return a normal conversion error before recycling it.
+# The admin request times out after 30 minutes.
+WORKER_TIMEOUT = CONVERSION_TIMEOUT + 60
+logger = logging.getLogger("uvicorn.error")
 conversion_slot = asyncio.Lock()
 
 
@@ -111,7 +114,16 @@ async def convert(request: Request, include_document: bool = False):
                     raise HTTPException(422, "Invalid PDF header")
 
             try:
-                return await run_in_threadpool(convert_pdf, path, include_document)
+                logger.info("Starting PDF conversion (%d bytes, model %s)", size, MODEL)
+                async with asyncio.timeout(WORKER_TIMEOUT):
+                    result = await run_in_threadpool(convert_pdf, path, include_document)
+                logger.info("Converted PDF successfully (%d pages)", len(result["pages"]))
+                return result
+            except TimeoutError:
+                # Cancelling the await cannot stop native inference in the thread.
+                # Exit so Compose can restart Docling and clear the occupied slot.
+                logger.critical("PDF conversion exceeded %d seconds; restarting Docling", WORKER_TIMEOUT)
+                os._exit(1)
             except HTTPException:
                 raise
             except Exception as error:
