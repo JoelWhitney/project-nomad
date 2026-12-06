@@ -472,8 +472,8 @@ export default function KnowledgeBaseModal({
 
     for (const file of files) {
       try {
-        await uploadMutation.mutateAsync(file)
-        successCount++
+        const result = await uploadMutation.mutateAsync(file)
+        if (result && !('duplicate' in result)) successCount++
       } catch (error: any) {
         failedNames.push(file.name)
       }

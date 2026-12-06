@@ -1116,7 +1116,7 @@ class API {
       const formData = new FormData()
       formData.append('file', file)
       if (collection) formData.append('collection', collection)
-      const response = await this.client.post<{ message: string; file_path: string }>(
+      const response = await this.client.post<{ duplicate: true } | { message: string; filePath: string }>(
         '/rag/upload',
         formData,
         {

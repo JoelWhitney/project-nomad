@@ -4,12 +4,45 @@ import KbRatioRegistry from '#models/kb_ratio_registry'
 import { inject } from '@adonisjs/core'
 import type { HttpContext } from '@adonisjs/core/http'
 import app from '@adonisjs/core/services/app'
-import { randomBytes } from 'node:crypto'
-import { sanitizeFilename } from '../utils/fs.js'
+import { createHash, randomBytes } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { rm, stat } from 'node:fs/promises'
+import { listDirectoryContents, sanitizeFilename } from '../utils/fs.js'
 import { basename } from 'node:path'
 import { deleteFileSchema, embedFileSchema, estimateBatchSchema, filePreviewSchema, fileSourceSchema, getJobStatusSchema } from '#validators/rag'
 import logger from '@adonisjs/core/services/logger'
 import { sanitizeCollectionName } from '../../constants/kb_collections.js'
+
+// Serialize matching uploads in the admin process until the first is queued.
+const pendingUploads = new Map<string, Promise<void>>()
+
+async function hashFile(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) {
+    hash.update(chunk)
+  }
+  return hash.digest('hex')
+}
+
+async function hasMatchingUpload(directory: string, size: number, digest: string) {
+  const entries = await listDirectoryContents(directory).catch((error) => {
+    if (error.code === 'ENOENT') return []
+    throw error
+  })
+
+  for (const entry of entries) {
+    if (entry.type !== 'file') continue
+    try {
+      if ((await stat(entry.key)).size === size && (await hashFile(entry.key)) === digest) {
+        return true
+      }
+    } catch (error: any) {
+      // A file can be removed while an upload is being checked.
+      if (error.code !== 'ENOENT') throw error
+    }
+  }
+  return false
+}
 
 @inject()
 export default class RagController {
@@ -17,37 +50,56 @@ export default class RagController {
 
   public async upload({ request, response }: HttpContext) {
     const uploadedFile = request.file('file')
-    if (!uploadedFile) {
+    if (!uploadedFile?.tmpPath) {
       return response.status(400).json({ error: 'No file uploaded' })
     }
 
-    const collection = sanitizeCollectionName(request.input('collection', null))
+    const tempPath = uploadedFile.tmpPath
+    try {
+      const digest = await hashFile(tempPath)
+      const previous = pendingUploads.get(digest) ?? Promise.resolve()
+      const upload = previous.then(async () => {
+        const directory = app.makePath(RagService.UPLOADS_STORAGE_PATH)
+        if (await hasMatchingUpload(directory, uploadedFile.size, digest)) {
+          return response.ok({ duplicate: true })
+        }
 
-    const randomSuffix = randomBytes(6).toString('hex')
-    const sanitizedName = sanitizeFilename(uploadedFile.clientName)
+        const collection = sanitizeCollectionName(request.input('collection', null))
+        const randomSuffix = randomBytes(6).toString('hex')
+        const sanitizedName = sanitizeFilename(uploadedFile.clientName)
+        const fileName = `${sanitizedName}-${randomSuffix}.${uploadedFile.extname || 'txt'}`
+        const fullPath = app.makePath(RagService.UPLOADS_STORAGE_PATH, fileName)
 
-    const fileName = `${sanitizedName}-${randomSuffix}.${uploadedFile.extname || 'txt'}`
-    const fullPath = app.makePath(RagService.UPLOADS_STORAGE_PATH, fileName)
+        await uploadedFile.move(directory, { name: fileName })
 
-    await uploadedFile.move(app.makePath(RagService.UPLOADS_STORAGE_PATH), {
-      name: fileName,
-    })
+        const result = await EmbedFileJob.dispatch({
+          filePath: fullPath,
+          fileName,
+          ...(collection ? { collection } : {}),
+        }).catch(async (error) => {
+          await rm(fullPath, { force: true })
+          throw error
+        })
 
-    // Dispatch background job for embedding
-    const result = await EmbedFileJob.dispatch({
-      filePath: fullPath,
-      fileName,
-      ...(collection ? { collection } : {}),
-    })
-
-    return response.status(202).json({
-      message: result.message,
-      jobId: result.jobId,
-      fileName,
-      filePath: `/${RagService.UPLOADS_STORAGE_PATH}/${fileName}`,
-      alreadyProcessing: !result.created,
-      ...(collection ? { collection } : {}),
-    })
+        return response.status(202).json({
+          message: result.message,
+          jobId: result.jobId,
+          fileName,
+          filePath: `/${RagService.UPLOADS_STORAGE_PATH}/${fileName}`,
+          alreadyProcessing: !result.created,
+          ...(collection ? { collection } : {}),
+        })
+      })
+      const settled = upload.then(() => {}, () => {})
+      pendingUploads.set(digest, settled)
+      try {
+        return await upload
+      } finally {
+        if (pendingUploads.get(digest) === settled) pendingUploads.delete(digest)
+      }
+    } finally {
+      await rm(tempPath, { force: true })
+    }
   }
   public async getActiveJobs({ response }: HttpContext) {
     const jobs = await EmbedFileJob.listActiveJobs()
