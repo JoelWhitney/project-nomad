@@ -1,5 +1,7 @@
 import { createReadStream } from 'node:fs'
-import { Readable } from 'node:stream'
+import { randomUUID } from 'node:crypto'
+import axios from 'axios'
+import type { DoclingProgress } from '../../types/rag.js'
 
 interface DoclingPage {
   num: number
@@ -14,26 +16,60 @@ interface DoclingResult {
 export class DoclingService {
   constructor(private baseUrl: string) {}
 
-  async convertPdf(filepath: string): Promise<DoclingResult> {
+  async convertPdf(
+    filepath: string,
+    onProgress?: (progress: DoclingProgress) => Promise<void>
+  ): Promise<DoclingResult> {
     const url = new URL('/convert', this.baseUrl)
     const file = createReadStream(filepath)
-    try {
-      const options: RequestInit & { duplex: 'half' } = {
-        method: 'POST',
-        body: Readable.toWeb(file) as ReadableStream<Uint8Array>,
-        headers: { 'Content-Type': 'application/pdf' },
-        redirect: 'error',
-        duplex: 'half',
-        signal: AbortSignal.timeout(30 * 60 * 1000),
-      }
-      const response = await fetch(url, options)
+    const progressAbort = new AbortController()
+    let polling: Promise<void> | undefined
+    let previousProgress: DoclingProgress | undefined
+    let timer: ReturnType<typeof setInterval> | undefined
 
-      if (!response.ok) {
-        await response.body?.cancel()
+    if (onProgress) {
+      const id = randomUUID()
+      url.searchParams.set('conversion_id', id)
+      const progressUrl = new URL(`/progress/${id}`, this.baseUrl)
+      timer = setInterval(() => {
+        if (polling) return
+        polling = axios.get<DoclingProgress>(progressUrl.href, {
+          maxRedirects: 0,
+          timeout: 2000,
+          signal: progressAbort.signal,
+        }).then(async ({ data }) => {
+          if (
+            progressAbort.signal.aborted ||
+            (data?.phase !== 'queued' && data?.phase !== 'converting') ||
+            (data.phase === previousProgress?.phase &&
+              data.completedPages === previousProgress?.completedPages &&
+              data.totalPages === previousProgress?.totalPages)
+          ) return
+
+          await onProgress(data)
+          previousProgress = data
+        }).catch(() => {
+          // Reporting is best effort. Older Docling images lack the endpoint.
+        }).finally(() => {
+          polling = undefined
+        })
+      }, 1000)
+    }
+    try {
+      const response = await axios.post<Partial<DoclingResult> | null>(url.href, file, {
+        headers: { 'Content-Type': 'application/pdf' },
+        maxRedirects: 0,
+        validateStatus: () => true,
+        // Two embedding jobs can reach Docling concurrently. Allow for one
+        // conversion ahead of this request plus the request's own conversion.
+        signal: AbortSignal.timeout(60 * 60 * 1000),
+      })
+
+      if (response.status < 200 || response.status >= 300) {
         throw new Error(`Docling conversion failed (HTTP ${response.status})`)
       }
 
-      const result = (await response.json()) as Partial<DoclingResult> | null
+      const result = response.data
       if (
         typeof result?.model !== 'string' ||
         !Array.isArray(result.pages) ||
@@ -51,7 +87,10 @@ export class DoclingService {
 
       return { model: result.model, pages: result.pages }
     } finally {
+      clearInterval(timer)
+      progressAbort.abort()
       file.destroy()
+      await polling
     }
   }
 }

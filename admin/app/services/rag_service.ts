@@ -35,7 +35,7 @@ import { decideOrphans } from '../utils/kb_orphan_decision.js'
 import { decideContentReindex, type ReindexOutcome } from '../utils/content_reindex_decision.js'
 import KbRatioRegistry from '#models/kb_ratio_registry'
 import { decideWarnings } from '../utils/kb_warning_decision.js'
-import type { FileWarning, FileWarningsResult, RetrievalFloorStats, RetrievalStages, StoredFileInfo } from '../../types/rag.js'
+import type { DoclingProgress, FileWarning, FileWarningsResult, RetrievalFloorStats, RetrievalStages, StoredFileInfo } from '../../types/rag.js'
 import { applyRelevanceFloor } from '../utils/misc.js'
 import { KB_EVAL_COLLECTION } from '../../constants/kb_collections.js'
 import { UnrecoverableError } from 'bullmq'
@@ -885,7 +885,8 @@ export class RagService {
     batchOffset?: number,
     onProgress?: (percent: number) => Promise<void>,
     collection?: string,
-    resumeAtDirent?: number
+    resumeAtDirent?: number,
+    onDoclingProgress?: (progress?: DoclingProgress) => Promise<void>
   ): Promise<ProcessAndEmbedFileResponse> {
     try {
       const fileType = determineFileType(filepath)
@@ -916,12 +917,14 @@ export class RagService {
       if (fileType === 'pdf' && env.get('PDF_INDEXING_ENGINE') === 'docling') {
         try {
           const docling = new DoclingService(env.get('DOCLING_URL') || 'http://docling:8000')
-          const result = await docling.convertPdf(filepath)
+          const result = await docling.convertPdf(filepath, onDoclingProgress)
           doclingPdf = joinPdfPages(result.pages)
           pdfParserModel = result.model
         } catch (error) {
           if (env.get('DOCLING_FALLBACK') === false) throw error
           logger.warn({ err: error }, '[RAG] Docling failed, falling back to standard PDF extraction')
+        } finally {
+          await onDoclingProgress?.()
         }
       }
 

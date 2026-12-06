@@ -40,8 +40,10 @@ with missing files, temporarily set `HF_HUB_OFFLINE: "0"` there and recreate
 the service with `docker compose up -d docling`.
 
 New or reindexed PDFs use Docling. It accepts PDFs up to 256 MiB and 500 pages.
-A second conversion request while the service is busy also falls back. To
-surface Docling failures in indexing jobs, set `DOCLING_FALLBACK: "false"` under
+Conversion requests wait in order when the service is busy. NOMAD's processing
+queue shows when a PDF is waiting for Docling and the actual page count once
+Docling reports progress. To surface
+Docling failures in indexing jobs, set `DOCLING_FALLBACK: "false"` under
 `admin.environment`.
 
 To disable Docling, run `docker compose stop docling`, remove the Docling

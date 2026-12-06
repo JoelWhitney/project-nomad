@@ -38,7 +38,13 @@ const ActiveEmbedJobs = ({ withHeader = false }: ActiveEmbedJobsProps) => {
               startedAt: job.startedAt,
               now: tick,
             })
-            const display = JOB_HEALTH_DISPLAY[health]
+            const doclingProgress = job.doclingProgress
+            const display = JOB_HEALTH_DISPLAY[doclingProgress?.phase === 'queued' ? 'waiting' : health]
+            const label = doclingProgress?.phase === 'queued'
+              ? 'Waiting for Docling'
+              : doclingProgress?.phase === 'converting'
+                ? 'Converting PDF'
+                : display.label
             const lastActivityMs = job.lastBatchAt ?? job.startedAt
             return (
               <div
@@ -48,12 +54,17 @@ const ActiveEmbedJobs = ({ withHeader = false }: ActiveEmbedJobsProps) => {
                 <div className="flex items-center gap-3 mb-2">
                   <span
                     className={`inline-block w-2.5 h-2.5 rounded-full ${display.dot}`}
-                    aria-label={display.ariaLabel}
-                    title={display.ariaLabel}
+                    aria-label={doclingProgress ? label : display.ariaLabel}
+                    title={doclingProgress ? label : display.ariaLabel}
                   />
                   <span className="text-sm font-medium text-text-primary">
-                    {display.label}
+                    {label}
                   </span>
+                  {doclingProgress?.totalPages !== undefined && (
+                    <span className="text-xs text-text-muted">
+                      {doclingProgress.completedPages} / {doclingProgress.totalPages} pages processed
+                    </span>
+                  )}
                   {lastActivityMs !== undefined && (
                     <span className="text-xs text-text-muted">
                       · last activity {formatTimeAgo(lastActivityMs, tick)}
