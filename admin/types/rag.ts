@@ -1,12 +1,6 @@
 import type { OllamaChatMessage } from './ollama.js'
 import type { BudgetTrace, RagPlacement } from '../app/utils/context_budget.js'
 
-export type DoclingProgress = {
-  phase: 'queued' | 'converting'
-  completedPages?: number
-  totalPages?: number
-}
-
 export type EmbedJobWithProgress = {
   jobId: string
   fileName: string
@@ -20,7 +14,6 @@ export type EmbedJobWithProgress = {
   startedAt?: number
   /** Total chunks embedded across this job's batches so far. */
   chunks?: number
-  doclingProgress?: DoclingProgress
 }
 
 export type ProcessAndEmbedFileResponse = {

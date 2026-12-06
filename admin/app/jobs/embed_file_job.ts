@@ -1,6 +1,6 @@
 import { Job, UnrecoverableError } from 'bullmq'
 import { QueueService } from '#services/queue_service'
-import type { DoclingProgress, EmbedJobWithProgress } from '../../types/rag.js'
+import { EmbedJobWithProgress } from '../../types/rag.js'
 import { RagService } from '#services/rag_service'
 import { DockerService } from '#services/docker_service'
 import { OllamaService } from '#services/ollama_service'
@@ -27,7 +27,6 @@ export interface EmbedFileJobParams {
   // Dirents already finished. Present from the second batch on, so extraction
   // can seek instead of recounting batchOffset.
   resumeAtDirent?: number
-  doclingProgress?: DoclingProgress
 }
 
 export class EmbedFileJob {
@@ -118,7 +117,6 @@ export class EmbedFileJob {
       await job.updateData({
         ...job.data,
         status: 'processing',
-        doclingProgress: undefined,
         startedAt: job.data.startedAt || Date.now(),
       })
 
@@ -154,15 +152,7 @@ export class EmbedFileJob {
         batchOffset,
         onProgress,
         effectiveCollection,
-        resumeAtDirent,
-        async (doclingProgress) => {
-          if (!doclingProgress && !job.data.doclingProgress) return
-          try {
-            await job.updateData({ ...job.data, doclingProgress, lastBatchAt: Date.now() })
-          } catch (error) {
-            logger.debug({ err: error }, '[EmbedFileJob] Could not update Docling progress')
-          }
-        }
+        resumeAtDirent
       )
 
       if (!result.success) {
@@ -359,7 +349,6 @@ export class EmbedFileJob {
         lastBatchAt: data.lastBatchAt,
         startedAt: data.startedAt,
         chunks: data.chunks,
-        doclingProgress: data.doclingProgress,
       }
     })
   }
