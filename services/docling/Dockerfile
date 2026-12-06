@@ -12,7 +12,11 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 
     && pip install --no-cache-dir -r requirements.txt
 
 COPY server.py entrypoint.sh .
-RUN mkdir /models && chown 10001:10001 /models
+# PyTorch resolves the runtime UID to a username when setting up its cache.
+RUN groupadd --gid 10001 docling \
+    && useradd --uid 10001 --gid 10001 --create-home docling \
+    && mkdir /models \
+    && chown 10001:10001 /models
 USER 10001:10001
 EXPOSE 8000
 ENTRYPOINT ["sh", "/app/entrypoint.sh"]
